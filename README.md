@@ -20,7 +20,7 @@ constraints, and view definitions.
 
 ### Prerequisites
 
-- Java 21+
+- Java 25+
 - Maven 3.8+ (or the bundled `./mvnw` wrapper)
 - Docker (optional)
 
@@ -332,7 +332,7 @@ Default settings:
 - **API Docs**: springdoc-openapi 3.0.0
 - **Logging**: Logback with logstash JSON encoder
 - **Build Tool**: Maven (Spotless, Checkstyle, Surefire)
-- **Java Version**: 21 LTS
+- **Java Version**: 25 LTS
 
 ## Development
 

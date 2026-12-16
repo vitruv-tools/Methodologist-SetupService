@@ -28,7 +28,7 @@
         <url />
     </scm>
     <properties>
-        <java.version>21</java.version>
+        <java.version>25</java.version>
         <!-- the EMF artifacts are released with their own version numbers -->
         <emf.ecore.version>2.43.0</emf.ecore.version>
         <emf.ecore.xmi.version>2.41.0</emf.ecore.xmi.version>
