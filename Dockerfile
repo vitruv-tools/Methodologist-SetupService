@@ -1,6 +1,6 @@
 # The setup service runs Maven to build the generated VSUM projects, so the runtime image needs a
 # JDK and Maven. Both stages use the same pinned image.
-ARG MAVEN_IMAGE=maven:3.9.16-eclipse-temurin-21
+ARG MAVEN_IMAGE=maven:3.9.16-eclipse-temurin-25
 
 FROM ${MAVEN_IMAGE} AS build
 WORKDIR /workspace
