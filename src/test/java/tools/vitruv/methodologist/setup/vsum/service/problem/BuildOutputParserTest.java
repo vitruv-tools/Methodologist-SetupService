@@ -12,6 +12,8 @@ import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
 import tools.vitruv.methodologist.setup.vsum.service.UploadedFile;
 import tools.vitruv.methodologist.setup.vsum.service.VsumErrorCodes;
@@ -211,6 +213,78 @@ class BuildOutputParserTest {
 
     assertEquals(Source.REACTIONS, problems.get(0).source());
     assertEquals("a.reactions", problems.get(0).file());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"Utility.java", "Utility.java.reactions"})
+  void reportsCompileErrorsOfTheUtilityClassOnceAtTheirLine(String uploadedName) {
+    ProjectSources sources = new ProjectSources(ROOT);
+    String utility =
+        String.join(
+            "\n",
+            "package tools.vitruv.methodologisttemplate.consistency.utils;",
+            "",
+            "public final class Utility {",
+            "  public static String firstName(String name) {",
+            "    return name.undefinedMethod();",
+            "  }",
+            "}");
+    Path file = ProjectLayout.utilityClassFile(ROOT);
+    sources.add(Source.REACTIONS, file, upload(uploadedName, utility), null);
+    String error = "[ERROR] " + file + ":[5,16] cannot find symbol";
+
+    List<BuildProblem> problems =
+        BuildOutputParser.parse(
+            failed(
+                error,
+                "  symbol:   method undefinedMethod()",
+                "  location: variable name of type java.lang.String",
+                "[INFO] 1 error",
+                "[ERROR] Failed to execute goal compiler:compile on project consistency:"
+                    + " Compilation failure",
+                error),
+            sources);
+
+    assertEquals(
+        List.of(
+            BuildProblem.at(
+                    Source.REACTIONS,
+                    uploadedName,
+                    utility,
+                    5,
+                    16,
+                    "does not compile: cannot find symbol\nsymbol:   method undefinedMethod()"
+                        + "\nlocation: variable name of type java.lang.String")
+                .withHint("The utility class is generated from the utility methods; check them")),
+        problems);
+    assertEquals("    return name.undefinedMethod();\n               ^", problems.get(0).excerpt());
+  }
+
+  @Test
+  void stillAttributesGeneratedReactionsCodeToTheSegmentsFileWithAUtilityClass() {
+    ProjectSources sources = new ProjectSources(ROOT);
+    SourceFile file =
+        sources.add(
+            Source.REACTIONS, REACTIONS.resolve("a.reactions"), upload("a.reactions", "x"), null);
+    sources.addSegment("Model2Model2", file);
+    sources.add(
+        Source.REACTIONS,
+        ProjectLayout.utilityClassFile(ROOT),
+        upload("Utility.java", "package tools.vitruv.methodologisttemplate.consistency.utils;"),
+        null);
+    Path generated =
+        ROOT.resolve(
+            "consistency/target/generated-sources/reactions/mir/routines/model2Model2"
+                + "/CreateRootRoutine.java");
+
+    List<BuildProblem> problems =
+        BuildOutputParser.parse(
+            failed("[ERROR] " + generated + ":[30,9] incompatible types: int cannot be converted"),
+            sources);
+
+    assertEquals(1, problems.size());
+    assertEquals("a.reactions", problems.get(0).file());
+    assertTrue(problems.get(0).message().startsWith("the Java code generated from the reactions"));
   }
 
   @Test

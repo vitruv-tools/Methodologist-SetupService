@@ -107,7 +107,7 @@ executable VSUM jar, which hosts the VSUM in a Vitruvius server (`java -jar <jar
 | Part              | Required | Content                                                   |
 |-------------------|----------|-----------------------------------------------------------|
 | `metamodelFiles`  | yes      | Ecore metamodels (`.ecore`)                               |
-| `reactionFiles`   | no       | Reactions consistency specifications (`.reactions`)       |
+| `reactionFiles`   | no       | Reactions consistency specifications (`.reactions`), and optionally the utility class (`Utility.java`) |
 | `constraintFiles` | no       | VitruvOCL constraints (`.ocl`)                            |
 | `viewFiles`       | no       | NeoJoin view definitions (`.nj`), each becomes a view type |
 
@@ -119,6 +119,12 @@ curl -X POST \
   -F viewFiles=@components.nj \
   -o vsum.jar http://localhost:8090/api/vsum/jar
 ```
+
+The utility class is the Java class the Methodologist backend generates from the utility methods of a VSUM,
+which the reactions call as `tools.vitruv.methodologisttemplate.consistency.utils.Utility`. It is the only
+Java file accepted with the reactions: it must be named `Utility.java` (the backend sends it as
+`Utility.java.reactions`, which is accepted as well), declare that package, and be uploaded at most once. It is not checked like a Reactions file; the consistency module compiles it with the reactions,
+and its compile errors are reported with its file name and line.
 
 Genmodels are not uploaded; they are generated from the metamodels. The pipeline:
 

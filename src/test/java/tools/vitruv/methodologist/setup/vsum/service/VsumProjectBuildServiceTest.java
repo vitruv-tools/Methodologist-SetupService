@@ -65,6 +65,45 @@ class VsumProjectBuildServiceTest {
   @TempDir Path projectRoot;
 
   @Test
+  void writesTheUtilityClassWhereTheConsistencyModuleCompilesIt() throws IOException {
+    UploadedFile utility =
+        new UploadedFile(
+            "Utility.java.reactions",
+            ("package tools.vitruv.methodologisttemplate.consistency.utils;\n"
+                    + "public final class Utility {}\n")
+                .getBytes());
+    VsumBuildRequest request =
+        new VsumBuildRequest(
+            TEMPLATE_REQUEST.metamodels(),
+            TEMPLATE_REQUEST.reactions(),
+            List.of(),
+            List.of(),
+            utility);
+
+    service.generateProject(request, projectRoot);
+
+    Path written =
+        projectRoot.resolve(
+            "consistency/src/main/reactions/tools/vitruv/methodologisttemplate/consistency/utils"
+                + "/Utility.java");
+    assertTrue(Files.isRegularFile(written));
+    assertEquals(utility.text(), Files.readString(written));
+    try (Stream<Path> reactions = Files.list(ProjectLayout.reactionsDirectory(projectRoot))) {
+      assertEquals(
+          List.of("templateReactions.reactions", "utils"),
+          reactions.map(path -> path.getFileName().toString()).sorted().toList());
+    }
+  }
+
+  @Test
+  void writesNoUtilityClassWithoutOne() throws IOException {
+    service.generateProject(TEMPLATE_REQUEST, projectRoot);
+
+    assertFalse(Files.exists(ProjectLayout.utilityClassFile(projectRoot)));
+    assertFalse(Files.exists(ProjectLayout.utilityClassFile(projectRoot).getParent()));
+  }
+
+  @Test
   void generatesAProjectFollowingTheMethodologistTemplate() throws IOException {
     service.generateProject(TEMPLATE_REQUEST, projectRoot);
 
