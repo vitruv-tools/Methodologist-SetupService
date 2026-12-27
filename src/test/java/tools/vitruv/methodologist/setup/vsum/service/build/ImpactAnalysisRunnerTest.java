@@ -240,7 +240,7 @@ class ImpactAnalysisRunnerTest {
     // waiting for the analysis call ends with an InterruptedException as soon as the flag is set
     build.start();
     build.interrupt();
-    assertTimeoutPreemptively(Duration.ofSeconds(30), () -> build.join());
+    assertTimeoutPreemptively(Duration.ofSeconds(30), build::join);
 
     assertWarning(result.get(), "The impact analysis was interrupted.");
     assertTrue(interrupted.get());
