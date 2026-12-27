@@ -253,8 +253,10 @@ class BuildOutputParserTest {
                     utility,
                     5,
                     16,
-                    "does not compile: cannot find symbol\nsymbol:   method undefinedMethod()"
-                        + "\nlocation: variable name of type java.lang.String")
+                    """
+                    does not compile: cannot find symbol
+                    symbol:   method undefinedMethod()
+                    location: variable name of type java.lang.String""")
                 .withHint("The utility class is generated from the utility methods; check them")),
         problems);
     assertEquals("    return name.undefinedMethod();\n               ^", problems.get(0).excerpt());

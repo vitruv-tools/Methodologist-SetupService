@@ -69,8 +69,10 @@ class VsumProjectBuildServiceTest {
     UploadedFile utility =
         new UploadedFile(
             "Utility.java.reactions",
-            ("package tools.vitruv.methodologisttemplate.consistency.utils;\n"
-                    + "public final class Utility {}\n")
+            """
+            package tools.vitruv.methodologisttemplate.consistency.utils;
+            public final class Utility {}
+            """
                 .getBytes());
     VsumBuildRequest request =
         new VsumBuildRequest(

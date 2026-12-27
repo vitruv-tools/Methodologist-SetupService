@@ -10,13 +10,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.multipart.MultipartFile;
 import tools.vitruv.methodologist.setup.exception.MethodologistSetupException;
 
 class VsumBuildRequestTest {
 
   private static final String UTILITY_SOURCE =
-      "package tools.vitruv.methodologisttemplate.consistency.utils;\n\n"
-          + "public final class Utility {\n  private Utility() {}\n}\n";
+      """
+      package tools.vitruv.methodologisttemplate.consistency.utils;
+
+      public final class Utility {
+        private Utility() {}
+      }
+      """;
+  private static final List<MultipartFile> METAMODELS = List.of(file("m.ecore"));
 
   @Test
   void readsAllUploads() {
@@ -135,15 +142,12 @@ class VsumBuildRequestTest {
   @Test
   void rejectsOtherJavaFilesWithTheReactions() {
     for (String name : List.of("Helper.java", "utility.java", "Helper.java.reactions")) {
+      List<MultipartFile> reactions =
+          List.of(file("r.reactions"), utilityClass(name, UTILITY_SOURCE));
       MethodologistSetupException exception =
           assertThrows(
               MethodologistSetupException.class,
-              () ->
-                  VsumBuildRequest.fromMultipart(
-                      List.of(file("m.ecore")),
-                      List.of(file("r.reactions"), utilityClass(name, UTILITY_SOURCE)),
-                      null,
-                      null));
+              () -> VsumBuildRequest.fromMultipart(METAMODELS, reactions, null, null));
 
       assertEquals(VsumErrorCodes.INPUT_ERROR, exception.getErrorCode());
       assertEquals(
@@ -157,18 +161,18 @@ class VsumBuildRequestTest {
 
   @Test
   void rejectsAUtilityClassInAnotherPackage() {
+    List<MultipartFile> reactions =
+        List.of(
+            utilityClass(
+                """
+                // package tools.vitruv.methodologisttemplate.consistency.utils;
+                package com.example;
+                public final class Utility {}
+                """));
     MethodologistSetupException exception =
         assertThrows(
             MethodologistSetupException.class,
-            () ->
-                VsumBuildRequest.fromMultipart(
-                    List.of(file("m.ecore")),
-                    List.of(
-                        utilityClass(
-                            "// package tools.vitruv.methodologisttemplate.consistency.utils;\n"
-                                + "package com.example;\npublic final class Utility {}\n")),
-                    null,
-                    null));
+            () -> VsumBuildRequest.fromMultipart(METAMODELS, reactions, null, null));
 
     assertEquals(VsumErrorCodes.INPUT_ERROR, exception.getErrorCode());
     assertEquals(
@@ -180,15 +184,11 @@ class VsumBuildRequestTest {
 
   @Test
   void rejectsAUtilityClassWithoutPackage() {
+    List<MultipartFile> reactions = List.of(utilityClass("public final class Utility {}\n"));
     MethodologistSetupException exception =
         assertThrows(
             MethodologistSetupException.class,
-            () ->
-                VsumBuildRequest.fromMultipart(
-                    List.of(file("m.ecore")),
-                    List.of(utilityClass("public final class Utility {}\n")),
-                    null,
-                    null));
+            () -> VsumBuildRequest.fromMultipart(METAMODELS, reactions, null, null));
 
     assertTrue(
         exception.getMessage().endsWith("but it declares no package"), exception.getMessage());
@@ -196,17 +196,13 @@ class VsumBuildRequestTest {
 
   @Test
   void rejectsTheUtilityClassSentTwice() {
+    List<MultipartFile> reactions =
+        List.of(
+            utilityClass(UTILITY_SOURCE), utilityClass("Utility.java.reactions", UTILITY_SOURCE));
     MethodologistSetupException exception =
         assertThrows(
             MethodologistSetupException.class,
-            () ->
-                VsumBuildRequest.fromMultipart(
-                    List.of(file("m.ecore")),
-                    List.of(
-                        utilityClass(UTILITY_SOURCE),
-                        utilityClass("Utility.java.reactions", UTILITY_SOURCE)),
-                    null,
-                    null));
+            () -> VsumBuildRequest.fromMultipart(METAMODELS, reactions, null, null));
 
     assertEquals(VsumErrorCodes.INPUT_ERROR, exception.getErrorCode());
     assertEquals(
