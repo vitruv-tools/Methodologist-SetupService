@@ -133,6 +133,125 @@ class ProjectGeneratorTest {
     }
   }
 
+  @Test
+  void generatesNoAnalysisModuleWithoutTheAnalysis(@TempDir Path withoutAnalysis) throws Exception {
+    generate(new VsumBuildProperties());
+    new ProjectGenerator(new VsumBuildProperties())
+        .generate(withoutAnalysis, METAMODELS, List.of(), List.of(), List.of(), false);
+
+    assertFalse(Files.exists(projectRoot.resolve("analysis")));
+    String rootPom = Files.readString(projectRoot.resolve("pom.xml"));
+    assertFalse(rootPom.contains("<profiles>"));
+    assertFalse(rootPom.contains("impact-analysis"));
+    for (String pom : POMS) {
+      assertEquals(
+          Files.readString(projectRoot.resolve(pom)),
+          Files.readString(withoutAnalysis.resolve(pom)),
+          pom);
+    }
+  }
+
+  @Test
+  void addsTheAnalysisModuleOnlyToTheBuildWithItsProfile() throws Exception {
+    generateWithAnalysis(new VsumBuildProperties());
+
+    Document rootPom = parse(projectRoot.resolve("pom.xml"));
+    Element modules = (Element) rootPom.getElementsByTagName("modules").item(0);
+    assertEquals(List.of("model", "consistency", "vsum"), texts(modules, "module"));
+    Element profile = (Element) rootPom.getElementsByTagName("profile").item(0);
+    assertEquals("impact-analysis", child(profile, "id"));
+    assertEquals(
+        List.of("analysis"),
+        texts((Element) profile.getElementsByTagName("modules").item(0), "module"));
+  }
+
+  @Test
+  void analysisModuleRunsTheConfiguredAnalyserOnTheJarsOfTheModelAndConsistency() throws Exception {
+    VsumBuildProperties properties = new VsumBuildProperties();
+    properties.getImpactAnalysis().setVersion("9.9.9-SNAPSHOT");
+    generateWithAnalysis(properties);
+
+    Path analysisPom = projectRoot.resolve("analysis/pom.xml");
+    assertFalse(Files.readString(analysisPom).contains("[="), "unrendered template expression");
+    Document pom = parse(analysisPom);
+    assertEquals(
+        "tools.vitruv.methodologisttemplate.analysis",
+        child(pom.getDocumentElement(), "artifactId"));
+    assertEquals("9.9.9-SNAPSHOT", property(pom, "impact.analysis.version"));
+    Element analyser = dependency(pom, "tools.vitruv.dsls.reactions.analysis");
+    assertEquals("${impact.analysis.version}", child(analyser, "version"));
+    assertEquals(null, child(analyser, "scope"));
+    for (String module : List.of("model", "consistency")) {
+      Element jar = dependency(pom, "tools.vitruv.methodologisttemplate." + module);
+      assertEquals("system", child(jar, "scope"));
+      assertEquals(
+          "${project.basedir}/../"
+              + module
+              + "/target/tools.vitruv.methodologisttemplate."
+              + module
+              + "-${project.version}.jar",
+          child(jar, "systemPath"));
+    }
+    assertEquals("none", child(execution(pom, "execute-mwe2-generate"), "phase"));
+    Element analysis = execution(pom, "impact-analysis");
+    assertEquals("verify", child(analysis, "phase"));
+    Element configuration = (Element) analysis.getElementsByTagName("configuration").item(0);
+    assertEquals("compile", child(configuration, "classpathScope"));
+    List<String> arguments =
+        texts((Element) configuration.getElementsByTagName("arguments").item(0), "argument");
+    assertEquals(
+        List.of(
+            "-classpath",
+            "tools.vitruv.dsls.reactions.analysis.cli.ImpactAnalysisCli",
+            "analyze",
+            "--reactions",
+            "${project.basedir}/../consistency/src/main/reactions",
+            "--metamodel",
+            "${project.basedir}/../model/src/main/ecore/model.ecore",
+            "--output",
+            "${project.build.directory}/impact-analysis.json"),
+        arguments);
+  }
+
+  private void generateWithAnalysis(VsumBuildProperties properties) throws IOException {
+    new ProjectGenerator(properties)
+        .generate(projectRoot, METAMODELS, List.of(), List.of(), List.of(), true);
+  }
+
+  private static Element dependency(Document pom, String artifactId) {
+    NodeList dependencies = pom.getElementsByTagName("dependency");
+    for (int i = 0; i < dependencies.getLength(); i++) {
+      Element dependency = (Element) dependencies.item(i);
+      if (artifactId.equals(child(dependency, "artifactId"))) {
+        return dependency;
+      }
+    }
+    throw new AssertionError("no dependency " + artifactId);
+  }
+
+  private static Element execution(Document pom, String id) {
+    NodeList executions = pom.getElementsByTagName("execution");
+    for (int i = 0; i < executions.getLength(); i++) {
+      Element execution = (Element) executions.item(i);
+      if (id.equals(child(execution, "id"))) {
+        return execution;
+      }
+    }
+    throw new AssertionError("no execution " + id);
+  }
+
+  /** Texts of the direct child elements with the given name. */
+  private static List<String> texts(Element element, String name) {
+    List<String> texts = new ArrayList<>();
+    for (int i = 0; i < element.getChildNodes().getLength(); i++) {
+      if (element.getChildNodes().item(i) instanceof Element child
+          && child.getTagName().equals(name)) {
+        texts.add(child.getTextContent().trim());
+      }
+    }
+    return texts;
+  }
+
   private void generate(VsumBuildProperties properties) throws IOException {
     new ProjectGenerator(properties)
         .generate(projectRoot, METAMODELS, List.of(), List.of(), List.of());

@@ -29,6 +29,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpStatus;
 import tools.vitruv.methodologist.setup.exception.MethodologistSetupException;
+import tools.vitruv.methodologist.setup.vsum.service.build.ImpactAnalysisRunner;
 import tools.vitruv.methodologist.setup.vsum.service.build.MavenBuildRunner;
 import tools.vitruv.methodologist.setup.vsum.service.constraints.ConstraintsProcessor;
 import tools.vitruv.methodologist.setup.vsum.service.metamodel.MetamodelProcessor;
@@ -60,6 +61,7 @@ class VsumProjectBuildServiceTest {
           new NeoJoinViewDefinitionProcessor(),
           new ProjectGenerator(properties),
           new MavenBuildRunner(properties),
+          new ImpactAnalysisRunner(properties, new MavenBuildRunner(properties)),
           properties);
 
   @TempDir Path projectRoot;
@@ -148,6 +150,7 @@ class VsumProjectBuildServiceTest {
             new NeoJoinViewDefinitionProcessor(),
             new ProjectGenerator(properties),
             mavenBuildRunner,
+            new ImpactAnalysisRunner(properties, mavenBuildRunner),
             properties);
     Set<Path> before = buildWorkspaces();
 
@@ -199,6 +202,7 @@ class VsumProjectBuildServiceTest {
             new NeoJoinViewDefinitionProcessor(),
             new ProjectGenerator(properties),
             mavenBuildRunner,
+            new ImpactAnalysisRunner(properties, mavenBuildRunner),
             properties);
     String reactions =
         fixture("templateReactions.reactions")
@@ -235,6 +239,7 @@ class VsumProjectBuildServiceTest {
             new NeoJoinViewDefinitionProcessor(),
             new ProjectGenerator(properties),
             mavenBuildRunner,
+            new ImpactAnalysisRunner(properties, mavenBuildRunner),
             properties);
     String view =
         fixture("components.nj")

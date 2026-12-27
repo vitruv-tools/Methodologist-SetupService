@@ -52,8 +52,40 @@ public class ProjectGenerator {
       List<String> constraintResources,
       List<GeneratedViewType> viewTypes)
       throws IOException {
+    generate(
+        projectRoot,
+        metamodels,
+        changePropagationSpecifications,
+        constraintResources,
+        viewTypes,
+        false);
+  }
+
+  /**
+   * Writes all build files and sources of the generated project, optionally with the analysis
+   * module. The module is only built with the {@link ProjectLayout#IMPACT_ANALYSIS_PROFILE}, so the
+   * project builds as before without it.
+   *
+   * @param projectRoot root of the generated project
+   * @param metamodels processed metamodels
+   * @param changePropagationSpecifications fully qualified names of the reactions' generated change
+   *     propagation specifications
+   * @param constraintResources classpath resources of the constraint files
+   * @param viewTypes the view types generated from the view definitions
+   * @param impactAnalysis whether to add the analysis module and its profile
+   * @throws IOException when rendering or writing a file fails
+   */
+  public void generate(
+      Path projectRoot,
+      List<GeneratedMetamodel> metamodels,
+      List<String> changePropagationSpecifications,
+      List<String> constraintResources,
+      List<GeneratedViewType> viewTypes,
+      boolean impactAnalysis)
+      throws IOException {
     Map<String, Object> model =
         createModel(metamodels, changePropagationSpecifications, constraintResources, viewTypes);
+    model.put("impactAnalysis", impactAnalysis);
 
     Path modelModule = ProjectLayout.modelModule(projectRoot);
     render("rootPom.ftl", model, projectRoot.resolve("pom.xml"));
@@ -90,6 +122,10 @@ public class ProjectGenerator {
       render("viewtypeWorkflow.ftl", model, viewtypeModule.resolve("workflow/generate.mwe2"));
       Files.createDirectories(ProjectLayout.viewsDirectory(projectRoot));
     }
+    if (impactAnalysis) {
+      render(
+          "analysisPom.ftl", model, ProjectLayout.analysisModule(projectRoot).resolve("pom.xml"));
+    }
 
     Files.createDirectories(ProjectLayout.reactionsDirectory(projectRoot));
     Files.createDirectories(ProjectLayout.constraintsDirectory(projectRoot));
@@ -108,6 +144,11 @@ public class ProjectGenerator {
     model.put("consistencyArtifactId", ProjectLayout.CONSISTENCY_ARTIFACT_ID);
     model.put("vsumArtifactId", ProjectLayout.VSUM_ARTIFACT_ID);
     model.put("viewtypeArtifactId", ProjectLayout.VIEWTYPE_ARTIFACT_ID);
+    model.put("analysisArtifactId", ProjectLayout.ANALYSIS_ARTIFACT_ID);
+    model.put("analysisModule", ProjectLayout.ANALYSIS_MODULE);
+    model.put("impactAnalysisProfile", ProjectLayout.IMPACT_ANALYSIS_PROFILE);
+    model.put("impactAnalysisReport", ProjectLayout.IMPACT_ANALYSIS_REPORT_FILENAME);
+    model.put("impactAnalysisVersion", properties.getImpactAnalysis().getVersion());
     model.put("generatedNeojoinSources", ProjectLayout.GENERATED_NEOJOIN_SOURCES);
     model.put("vsumPackage", ProjectLayout.VSUM_PACKAGE);
     model.put("vsumMainClass", ProjectLayout.VSUM_MAIN_CLASS);
@@ -133,6 +174,7 @@ public class ProjectGenerator {
                 metamodel ->
                     Map.of(
                         "name", metamodel.name(),
+                        "ecoreFileName", metamodel.ecoreFileName(),
                         "genmodelFileName", metamodel.genmodelFileName(),
                         "packages",
                             metamodel.packages().stream()

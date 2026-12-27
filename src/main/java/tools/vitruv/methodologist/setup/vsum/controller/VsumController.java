@@ -14,6 +14,7 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestPart;
@@ -31,6 +32,8 @@ import tools.vitruv.methodologist.setup.vsum.service.project.ProjectLayout;
 @RequiredArgsConstructor
 @Tag(name = "VSUM", description = "VSUM project generation endpoints")
 public class VsumController {
+
+  private static final String ARTIFACTS_FILENAME = "vsum-artifacts.zip";
 
   private final VsumProjectBuildService vsumProjectBuildService;
   private final VsumValidationService vsumValidationService;
@@ -122,6 +125,40 @@ public class VsumController {
         VsumBuildRequest.fromMultipart(metamodelFiles, reactionFiles, constraintFiles, viewFiles);
     byte[] jar = vsumProjectBuildService.buildProjectJar(request);
     return attachment(jar, "application/java-archive", ProjectLayout.VSUM_JAR_FILENAME);
+  }
+
+  /**
+   * Builds a VSUM from the uploaded files and returns a zip archive with its executable jar and, if
+   * the impact analysis is enabled, its analysis report or the warnings why there is none.
+   *
+   * @param uploads the uploaded files, with the same parts as {@code /build}
+   * @return zip file response with {@code vsum.jar}, {@code impact-analysis.json}, and {@code
+   *     warnings.json}
+   */
+  @PostMapping(
+      value = "/artifacts",
+      consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+      produces = "application/zip")
+  @Operation(
+      summary = "Build VSUM artifacts",
+      description =
+          "Same build as /jar, followed by the impact analysis of the reactions if"
+              + " setup.vsum.impact-analysis.enabled is set. Returns a zip archive with vsum.jar,"
+              + " impact-analysis.json if the analysis wrote a report, and warnings.json with the"
+              + " reasons if it did not. The analysis never fails the build; when it is disabled,"
+              + " the archive only contains vsum.jar",
+      responses = {
+        @ApiResponse(
+            responseCode = "200",
+            description = "VSUM built successfully, with or without its analysis",
+            content = @Content(mediaType = "application/zip")),
+        @ApiResponse(responseCode = "400", description = "Invalid input files"),
+        @ApiResponse(responseCode = "422", description = "The generated VSUM does not build"),
+        @ApiResponse(responseCode = "504", description = "The build timed out")
+      })
+  public ResponseEntity<byte[]> buildArtifacts(@ModelAttribute VsumUploads uploads) {
+    byte[] archive = vsumProjectBuildService.buildArtifactsArchive(uploads.toRequest());
+    return attachment(archive, "application/zip", ARTIFACTS_FILENAME);
   }
 
   /**

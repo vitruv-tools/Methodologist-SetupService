@@ -53,6 +53,9 @@ public class VsumBuildProperties {
   /** Warm-up build of a bundled sample project, see {@code VsumBuildWarmup}. */
   private Warmup warmup = new Warmup();
 
+  /** Impact analysis of the reactions after a build, see {@code ImpactAnalysisRunner}. */
+  private ImpactAnalysis impactAnalysis = new ImpactAnalysis();
+
   /** Maximum duration of a single Maven build. */
   private Duration buildTimeout = Duration.ofMinutes(15);
 
@@ -134,5 +137,31 @@ public class VsumBuildProperties {
      * while building the Docker image to fill its Maven repository.
      */
     private boolean exit = false;
+  }
+
+  /**
+   * Configuration of the impact analysis, which {@code /api/vsum/artifacts} runs after a successful
+   * build. {@code /build} and {@code /jar} never run it.
+   */
+  @Getter
+  @Setter
+  public static class ImpactAnalysis {
+
+    /** Run the analysis; when off, {@code /api/vsum/artifacts} returns only the VSUM jar. */
+    private boolean enabled = false;
+
+    /**
+     * Version of the analyser ({@code tools.vitruv:tools.vitruv.dsls.reactions.analysis}). The
+     * Reactions are compiled with {@code vitruv-dsls-version}; the analyser parses them again with
+     * its own version in a separate JVM.
+     */
+    private String version = "4.0.3-SNAPSHOT";
+
+    /**
+     * Maximum duration of the analysis. It never runs longer than what is left of {@code
+     * build-timeout} after the build, so that a build with its analysis takes no longer than a
+     * build did before.
+     */
+    private Duration timeout = Duration.ofMinutes(2);
   }
 }

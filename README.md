@@ -103,6 +103,8 @@ curl -X POST -F "file=@mymodel.genmodel" \
 
 **POST** `/api/vsum/build` returns the generated project as a zip; **POST** `/api/vsum/jar` returns the
 executable VSUM jar, which hosts the VSUM in a Vitruvius server (`java -jar <jar> [port]`, type `quit` to stop).
+**POST** `/api/vsum/artifacts` builds the same jar and returns a zip with it and, if enabled, the
+[impact analysis](#impact-analysis) of the reactions. All three take the same parts:
 
 | Part              | Required | Content                                                   |
 |-------------------|----------|-----------------------------------------------------------|
@@ -179,13 +181,56 @@ contains the same as readable text:
 }
 ```
 
-`source` is `METAMODEL`, `REACTIONS`, `CONSTRAINTS`, `VIEWS`, `INFRASTRUCTURE`, or `INTERNAL`; `file`,
+`source` is `METAMODEL`, `REACTIONS`, `CONSTRAINTS`, `VIEWS`, `INFRASTRUCTURE`, `INTERNAL`, or `ANALYSIS`
+(warnings of the [impact analysis](#impact-analysis)); `file`,
 `line`, `column`, `excerpt`, `hint`, and `hiddenFollowUpErrors` are omitted when unknown. Errors that only
 follow from another one, e.g. everything after a syntax error in the same reactions file, are not listed
 but counted in `hiddenFollowUpErrors`. Problems are reported for metamodels and reactions rejected before
 the build, for view definitions rejected before the build, for Reactions, NeoJoin, and Java compiler
 errors, and for failures of the smoke test (constraints that cannot be evaluated, exceptions in reactions
 or routines while creating the VSUM, view types that cannot be created).
+
+### Impact analysis
+
+`/api/vsum/artifacts` runs the static impact analysis of the reactions
+([Vitruv-DSLs#785](https://github.com/vitruv-tools/Vitruv-DSLs/issues/785)) after a successful build, if
+`setup.vsum.impact-analysis.enabled` is set. The response is a zip archive with:
+
+| Entry                  | When                       | Content                                                         |
+|------------------------|----------------------------|-----------------------------------------------------------------|
+| `vsum.jar`             | always                     | The executable VSUM jar, the same as `/api/vsum/jar` returns    |
+| `impact-analysis.json` | if the analysis succeeded  | The report of the analyser, passed on unchanged                 |
+| `warnings.json`        | if there is no report      | Problems with `source` `ANALYSIS` saying why, without server paths |
+
+The analysis never fails the build: if the build succeeded, the jar is returned, with the report or with
+warnings (the analyser can't be downloaded, fails, hangs, or crashes). When the analysis is disabled, the
+archive only contains `vsum.jar`. `/build` and `/jar` never run it, and their projects are unchanged.
+
+The project of these builds has an additional `analysis` module that is only part of the build with the
+`impact-analysis` profile, so without it the project builds exactly as before. After the normal build, the
+service runs a second Maven call on the built project:
+
+```bash
+mvn -P impact-analysis -pl analysis verify
+```
+
+It runs the analyser (`tools.vitruv:tools.vitruv.dsls.reactions.analysis`, `setup.vsum.impact-analysis.version`)
+in its own JVM on the jars of the `model` and `consistency` modules: the code of the metamodels and the
+classes the reactions use, which the analysis needs to resolve the reactions. The analyser brings its own
+Vitruv and EMF versions, so the dependencies of the other modules are left out. The report is written to
+`analysis/target/impact-analysis.json`; the service does not read it.
+
+The analysis call is not retried and has its own timeout (`setup.vsum.impact-analysis.timeout`), which never
+exceeds what is left of `setup.vsum.build-timeout` after the build, so a build with its analysis takes no
+longer than a build may take anyway. On a timeout the whole process tree is stopped. A report is only used if
+the call ended by itself with success; the report of a call that failed or was stopped can be incomplete and is
+deleted. The analysis call runs in the build slot of its build, so it does not wait for other builds and the
+number of Maven processes stays within `setup.vsum.max-concurrent-builds`.
+
+The analysis adds about 2 seconds to small projects and about 7 seconds to the largest case study
+(PCM/UML, 249 reactions, 5.5 MB report), measured with a warm Maven repository. The first analysis downloads
+the analyser and its dependencies (about 20 MB). The analyser is not published yet, and the Docker image does
+not contain it, so the analysis is disabled by default.
 
 ### Validate VSUM
 
@@ -260,8 +305,9 @@ later startup once older than `setup.vsum.workspace-retention`.
 Build settings are configured with `setup.vsum.*` properties (see `VsumBuildProperties`), e.g.
 `setup.vsum.build-timeout`, `setup.vsum.max-concurrent-builds`, `setup.vsum.maven-arguments`,
 `setup.vsum.maven-repository`, `setup.vsum.offline`, `setup.vsum.maven-opts` (the builds' JVM options;
-the service's `JAVA_TOOL_OPTIONS` are not passed on), the Vitruvius/VitruvOCL/NeoJoin versions, and
-`setup.vsum.keep-failed-workspaces` for debugging. Concurrent builds share the local repository with
+the service's `JAVA_TOOL_OPTIONS` are not passed on), the Vitruvius/VitruvOCL/NeoJoin versions,
+`setup.vsum.impact-analysis.enabled`, `.version`, and `.timeout` (see [Impact analysis](#impact-analysis)),
+and `setup.vsum.keep-failed-workspaces` for debugging. Concurrent builds share the local repository with
 file locking (Maven 3.9+).
 
 ## Standardization Rules

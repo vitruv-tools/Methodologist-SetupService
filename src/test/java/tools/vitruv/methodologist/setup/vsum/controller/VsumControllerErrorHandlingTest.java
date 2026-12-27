@@ -87,6 +87,49 @@ class VsumControllerErrorHandlingTest {
   }
 
   @Test
+  void artifactsPassAllUploadsToTheBuildServiceAndReturnAZip() throws Exception {
+    when(buildService.buildArtifactsArchive(any())).thenReturn("zip".getBytes());
+    MockMultipartFile constraints =
+        new MockMultipartFile("constraintFiles", "c.ocl", "text/plain", "context".getBytes());
+    MockMultipartFile view =
+        new MockMultipartFile("viewFiles", "v.nj", "text/plain", "view".getBytes());
+
+    mockMvc
+        .perform(
+            multipart("/api/vsum/artifacts")
+                .file(METAMODEL)
+                .file(REACTIONS)
+                .file(constraints)
+                .file(view))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Content-Type", "application/zip"))
+        .andExpect(
+            header()
+                .string(
+                    "Content-Disposition",
+                    org.hamcrest.Matchers.containsString("vsum-artifacts.zip")))
+        .andExpect(content().bytes("zip".getBytes()));
+
+    verify(buildService)
+        .buildArtifactsArchive(
+            argThat(
+                request ->
+                    request.metamodels().get(0).fileName().equals("a.ecore")
+                        && request.reactions().get(0).fileName().equals("a.reactions")
+                        && request.constraints().get(0).fileName().equals("c.ocl")
+                        && request.viewDefinitions().get(0).fileName().equals("v.nj")));
+  }
+
+  @Test
+  void artifactsWithoutMetamodelsAreABadRequest() throws Exception {
+    mockMvc
+        .perform(multipart("/api/vsum/artifacts").file(REACTIONS))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errorCode").value("VSUM_INPUT_ERROR"));
+    verifyNoInteractions(buildService);
+  }
+
+  @Test
   void reactionsConstraintsAndViewsAreOptional() throws Exception {
     when(buildService.buildProjectJar(any())).thenReturn("jar".getBytes());
 

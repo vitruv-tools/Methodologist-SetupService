@@ -39,7 +39,12 @@ public record BuildProblem(
     /** The build environment, e.g. dependency downloads; not the uploads. */
     INFRASTRUCTURE,
     /** The setup service or its configuration; not the uploads. */
-    INTERNAL
+    INTERNAL,
+    /**
+     * The impact analysis that runs after a successful build; its problems are warnings, the build
+     * itself succeeded.
+     */
+    ANALYSIS
   }
 
   /**

@@ -56,6 +56,7 @@ public final class ProblemReport {
       case REACTIONS -> "Reactions";
       case CONSTRAINTS -> "Constraints";
       case VIEWS -> "Views";
+      case ANALYSIS -> "Impact analysis";
     };
   }
 
