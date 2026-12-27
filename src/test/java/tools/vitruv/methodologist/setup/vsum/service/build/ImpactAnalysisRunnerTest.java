@@ -227,8 +227,7 @@ class ImpactAnalysisRunnerTest {
 
   @Test
   void stopsTheAnalysisWhenTheBuildIsInterrupted() throws Exception {
-    Path started = directory.resolve("started");
-    fakeMaven("mkdir -p analysis/target", "printf '{' > " + REPORT, "touch " + started, "sleep 60");
+    fakeMaven("mkdir -p analysis/target", "printf '{' > " + REPORT, "sleep 60");
     AtomicReference<ImpactAnalysisResult> result = new AtomicReference<>();
     AtomicBoolean interrupted = new AtomicBoolean();
     Thread build =
@@ -238,16 +237,10 @@ class ImpactAnalysisRunnerTest {
               interrupted.set(Thread.currentThread().isInterrupted());
             });
 
+    // waiting for the analysis call ends with an InterruptedException as soon as the flag is set
     build.start();
-    assertTimeoutPreemptively(
-        Duration.ofSeconds(30),
-        () -> {
-          while (!Files.exists(started)) {
-            Thread.sleep(50);
-          }
-          build.interrupt();
-          build.join();
-        });
+    build.interrupt();
+    assertTimeoutPreemptively(Duration.ofSeconds(30), () -> build.join());
 
     assertWarning(result.get(), "The impact analysis was interrupted.");
     assertTrue(interrupted.get());

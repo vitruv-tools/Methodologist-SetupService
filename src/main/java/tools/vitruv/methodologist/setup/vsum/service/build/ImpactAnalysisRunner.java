@@ -44,9 +44,11 @@ public class ImpactAnalysisRunner {
           "Could not transfer artifact");
   private static final Pattern EXEC_START = Pattern.compile("--- exec:\\S+ \\(impact-analysis\\)");
 
-  /** An absolute Unix path; only its last segment is kept in messages. */
+  /** An absolute Unix path with a directory; only its last segment is kept in messages. */
   private static final Pattern ABSOLUTE_PATH =
-      Pattern.compile("(?<![\\w.])/(?:[^/\\s:'\"]+/)+([^/\\s:'\"]+)");
+      Pattern.compile("(?<![\\w.])/[^\\s:'\"]*/([^/\\s:'\"]+)");
+
+  private static final String ERROR_PREFIX = "[ERROR] ";
 
   private final VsumBuildProperties properties;
   private final MavenBuildRunner mavenBuildRunner;
@@ -213,8 +215,8 @@ public class ImpactAnalysisRunner {
 
   private static List<String> firstError(List<String> output) {
     return output.stream()
-        .filter(line -> line.startsWith("[ERROR] ") && line.length() > "[ERROR] ".length())
-        .map(line -> line.substring("[ERROR] ".length()).trim())
+        .filter(line -> line.startsWith(ERROR_PREFIX) && line.length() > ERROR_PREFIX.length())
+        .map(line -> line.substring(ERROR_PREFIX.length()).trim())
         .limit(1)
         .toList();
   }
