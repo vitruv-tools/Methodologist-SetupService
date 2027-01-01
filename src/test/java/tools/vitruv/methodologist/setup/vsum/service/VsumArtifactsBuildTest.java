@@ -80,6 +80,35 @@ class VsumArtifactsBuildTest {
   }
 
   @Test
+  void skipsTheAnalysisWithoutReactions() throws IOException {
+    assertAnalysisSkipped(
+        new VsumBuildRequest(REQUEST.metamodels(), List.of(), List.of(), List.of()));
+  }
+
+  @Test
+  void skipsTheAnalysisWithOnlyTheUtilityClass() throws IOException {
+    UploadedFile utility =
+        new UploadedFile(
+            "Utility.java.reactions",
+            "package tools.vitruv.methodologisttemplate.consistency.utils;".getBytes());
+
+    assertAnalysisSkipped(
+        new VsumBuildRequest(REQUEST.metamodels(), List.of(), List.of(), List.of(), utility));
+  }
+
+  /** The analyser fails without Reactions files, so only the jar is built and returned. */
+  private void assertAnalysisSkipped(VsumBuildRequest request) throws IOException {
+    properties.getImpactAnalysis().setEnabled(true);
+    fakeMaven("echo unexpected > " + REPORT);
+
+    Map<String, String> archive = unzip(service().buildArtifactsArchive(request));
+
+    assertEquals(Map.of("vsum.jar", "jar"), archive);
+    assertEquals(1, calls().size());
+    assertFalse(calls().get(0).contains("impact-analysis"));
+  }
+
+  @Test
   void returnsTheJarAndWarningsWhenTheAnalysisFails() throws IOException {
     properties.getImpactAnalysis().setEnabled(true);
     fakeMaven("mkdir -p analysis/target", "printf '{\"part' > " + REPORT, "exit 1");

@@ -200,7 +200,9 @@ or routines while creating the VSUM, view types that cannot be created).
 
 `/api/vsum/artifacts` runs the static impact analysis of the reactions
 ([Vitruv-DSLs#785](https://github.com/vitruv-tools/Vitruv-DSLs/issues/785)) after a successful build, if
-`setup.vsum.impact-analysis.enabled` is set. The response is a zip archive with:
+`setup.vsum.impact-analysis.enabled` is set and the request has Reactions files; without them (the utility
+class alone does not count) it is skipped and the archive only contains `vsum.jar`. The response is a zip
+archive with:
 
 | Entry                  | When                       | Content                                                         |
 |------------------------|----------------------------|-----------------------------------------------------------------|

@@ -96,7 +96,7 @@ public class VsumProjectBuildService {
    * ({@value #ARTIFACTS_JAR_ENTRY}), the analysis report ({@value
    * ProjectLayout#IMPACT_ANALYSIS_REPORT_FILENAME}) if there is one, and {@value
    * #ARTIFACTS_WARNINGS_ENTRY} with the reasons if there is none. The analysis never fails the
-   * build.
+   * build. Without Reactions files there is nothing to analyse, so it is skipped.
    *
    * @param request the build inputs
    * @return the zip archive bytes
@@ -104,7 +104,7 @@ public class VsumProjectBuildService {
   public byte[] buildArtifactsArchive(VsumBuildRequest request) {
     return build(
         request,
-        properties.getImpactAnalysis().isEnabled(),
+        properties.getImpactAnalysis().isEnabled() && !request.reactions().isEmpty(),
         VsumProjectBuildService::artifactsArchive);
   }
 
