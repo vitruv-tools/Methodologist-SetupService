@@ -46,6 +46,15 @@ public final class ProjectLayout {
   /** Simple name of the generated VSUM main class. */
   public static final String VSUM_MAIN_CLASS = "VSUMExample";
 
+  /**
+   * Java package of the utility class the backend generates from the utility methods of a VSUM.
+   * Reactions import the class from this package.
+   */
+  public static final String UTILITY_CLASS_PACKAGE = CONSISTENCY_ARTIFACT_ID + ".utils";
+
+  /** File name of the utility class, the only Java file that can be uploaded with the reactions. */
+  public static final String UTILITY_CLASS_FILENAME = "Utility.java";
+
   /** Package (as resource path) in which reactions and constraints are placed. */
   public static final String CONSISTENCY_RESOURCE_PACKAGE =
       CONSISTENCY_ARTIFACT_ID.replace('.', '/');
@@ -135,6 +144,20 @@ public final class ProjectLayout {
     return consistencyModule(root)
         .resolve("src/main/reactions")
         .resolve(CONSISTENCY_RESOURCE_PACKAGE);
+  }
+
+  /**
+   * Returns the location of the utility class. The consistency module compiles the reactions
+   * directory as Java, so the class is compiled with the reactions, in its package's directory.
+   *
+   * @param root project root
+   * @return the utility class file
+   */
+  public static Path utilityClassFile(Path root) {
+    return consistencyModule(root)
+        .resolve("src/main/reactions")
+        .resolve(UTILITY_CLASS_PACKAGE.replace('.', '/'))
+        .resolve(UTILITY_CLASS_FILENAME);
   }
 
   /**

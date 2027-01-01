@@ -130,6 +130,42 @@ class VsumControllerErrorHandlingTest {
   }
 
   @Test
+  void passesTheUtilityClassOfTheReactionsPartToTheBuildService() throws Exception {
+    when(buildService.buildProjectJar(any())).thenReturn("jar".getBytes());
+    when(buildService.buildProjectArchive(any())).thenReturn("zip".getBytes());
+    when(buildService.buildArtifactsArchive(any())).thenReturn("zip".getBytes());
+    when(validationService.validate(any())).thenReturn(new VsumValidationResult(true, List.of()));
+    MockMultipartFile utility =
+        new MockMultipartFile(
+            "reactionFiles",
+            "Utility.java.reactions",
+            "text/x-java-source",
+            "package tools.vitruv.methodologisttemplate.consistency.utils;".getBytes());
+
+    for (String endpoint :
+        List.of("/api/vsum/jar", "/api/vsum/build", "/api/vsum/artifacts", "/api/vsum/validate")) {
+      mockMvc
+          .perform(multipart(endpoint).file(METAMODEL).file(REACTIONS).file(utility))
+          .andExpect(status().isOk());
+    }
+
+    verify(buildService)
+        .buildProjectJar(
+            argThat(
+                request ->
+                    request.reactions().size() == 1
+                        && request.utilityClass().fileName().equals("Utility.java.reactions")));
+    verify(buildService).buildProjectArchive(argThat(request -> request.utilityClass() != null));
+    verify(buildService)
+        .buildArtifactsArchive(
+            argThat(
+                request ->
+                    request.reactions().size() == 1
+                        && request.utilityClass().fileName().equals("Utility.java.reactions")));
+    verify(validationService).validate(argThat(request -> request.utilityClass() != null));
+  }
+
+  @Test
   void reactionsConstraintsAndViewsAreOptional() throws Exception {
     when(buildService.buildProjectJar(any())).thenReturn("jar".getBytes());
 

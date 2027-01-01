@@ -208,6 +208,7 @@ public class VsumProjectBuildService {
         metamodelProcessor.process(request.metamodels(), projectRoot);
     List<String> specifications =
         reactionsProcessor.process(request.reactions(), metamodels, projectRoot);
+    writeUtilityClass(request, projectRoot);
     List<String> constraintResources =
         constraintsProcessor.process(request.constraints(), projectRoot);
     // NeoJoin parses and validates the views; the processor then derives the generated names
@@ -217,6 +218,17 @@ public class VsumProjectBuildService {
     projectGenerator.generate(
         projectRoot, metamodels, specifications, constraintResources, viewTypes, impactAnalysis);
     return sources(request, metamodels, constraintResources, viewTypes, projectRoot);
+  }
+
+  /** Writes the utility class where the consistency module compiles it with the reactions. */
+  private static void writeUtilityClass(VsumBuildRequest request, Path projectRoot)
+      throws IOException {
+    if (request.utilityClass() == null) {
+      return;
+    }
+    Path file = ProjectLayout.utilityClassFile(projectRoot);
+    Files.createDirectories(file.getParent());
+    Files.write(file, request.utilityClass().content());
   }
 
   private static ProjectSources sources(
@@ -251,6 +263,14 @@ public class VsumProjectBuildService {
               ReactionsProcessor.uploadedLines(text));
       ReactionsProcessor.segments(ReactionsProcessor.stripComments(text))
           .forEach(segment -> sources.addSegment(segment.name(), file));
+    }
+    if (request.utilityClass() != null) {
+      // uploaded with the reactions, so its problems are attributed to the reactions part
+      sources.add(
+          Source.REACTIONS,
+          ProjectLayout.utilityClassFile(projectRoot),
+          request.utilityClass(),
+          null);
     }
     for (int i = 0; i < constraintResources.size() && i < request.constraints().size(); i++) {
       UploadedFile constraints = request.constraints().get(i);
