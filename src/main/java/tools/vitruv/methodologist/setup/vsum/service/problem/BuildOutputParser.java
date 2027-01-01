@@ -5,8 +5,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -82,13 +84,14 @@ public final class BuildOutputParser {
 
     List<BuildProblem> problems = new ArrayList<>();
     List<String> output = failure.getOutput();
+    Set<String> uploadErrors = new HashSet<>();
     for (int i = 0; i < output.size(); i++) {
       String line = output.get(i);
       Matcher xtext = XTEXT_ERROR.matcher(line);
       Matcher javac = JAVAC_ERROR.matcher(line);
       if (xtext.matches()) {
         problems.add(xtextProblem(xtext, sources));
-      } else if (javac.matches()) {
+      } else if (javac.matches() && !repeatsUploadError(javac, line, sources, uploadErrors)) {
         problems.add(javacProblem(javac, continuation(output, i), sources));
       }
     }
@@ -118,6 +121,16 @@ public final class BuildOutputParser {
         .withHint(CompilerHints.forMessage(message, Excerpts.line(source.text(), uploadedLine)));
   }
 
+  /**
+   * Whether a javac error in an uploaded Java file was already seen: Maven prints compiler errors
+   * twice, the second time without the "symbol:" and "location:" lines.
+   */
+  private static boolean repeatsUploadError(
+      Matcher javac, String line, ProjectSources sources, Set<String> seen) {
+    Path path = Path.of(javac.group(1)).toAbsolutePath().normalize();
+    return sources.fileAt(path).isPresent() && !seen.add(line);
+  }
+
   /** Lines following a javac error that belong to it, e.g. "symbol: ..." and "location: ...". */
   private static String continuation(List<String> output, int index) {
     StringBuilder text = new StringBuilder();
@@ -140,6 +153,10 @@ public final class BuildOutputParser {
     String module = relative.getNameCount() > 0 ? relative.getName(0).toString() : "";
     String unixPath = "/" + relative.toString().replace('\\', '/');
 
+    Optional<SourceFile> upload = sources.fileAt(path);
+    if (upload.isPresent()) {
+      return uploadedJavaProblem(upload.get(), javac, message);
+    }
     if (module.equals(ProjectLayout.MODEL_MODULE)) {
       return metamodelCodeProblem(relative, message, sources);
     }
@@ -169,6 +186,20 @@ public final class BuildOutputParser {
     }
     return BuildProblem.of(
         Source.INTERNAL, null, "generated code does not compile: " + relative + ": " + message);
+  }
+
+  /** A javac error in an uploaded Java file, i.e. the utility class, at its line. */
+  private static BuildProblem uploadedJavaProblem(SourceFile file, Matcher javac, String message) {
+    int line = file.uploadedLine(Integer.parseInt(javac.group(2)));
+    int column = Integer.parseInt(javac.group(3));
+    return BuildProblem.at(
+            file.source(),
+            file.fileName(),
+            file.text(),
+            line,
+            column,
+            "does not compile: " + message)
+        .withHint("The utility class is generated from the utility methods; check them");
   }
 
   private static BuildProblem metamodelCodeProblem(
