@@ -6,10 +6,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -304,6 +311,86 @@ class MavenBuildRunnerTest {
     new MavenBuildRunner(properties).build(directory, directory);
 
     assertEquals("-Xmx123m", Files.readString(directory.resolve("maven-opts")).trim());
+  }
+
+  @Test
+  @EnabledOnOs({OS.LINUX, OS.MAC})
+  void runsTheFollowUpStepWithWhatIsLeftOfTheBuildTimeout() throws IOException {
+    VsumBuildProperties properties = fakeMaven("exit 0");
+    properties.setBuildTimeout(Duration.ofMinutes(10));
+
+    Duration remaining =
+        new MavenBuildRunner(properties)
+            .build(directory, directory, remainingTime -> remainingTime);
+
+    assertTrue(remaining.compareTo(Duration.ZERO) > 0, remaining::toString);
+    assertTrue(remaining.compareTo(Duration.ofMinutes(10)) < 0, remaining::toString);
+  }
+
+  @Test
+  @EnabledOnOs({OS.LINUX, OS.MAC})
+  void runsNoFollowUpStepAfterAFailedBuild() throws IOException {
+    VsumBuildProperties properties = fakeMaven("echo '[ERROR] compilation failed'\nexit 1");
+    AtomicBoolean followedUp = new AtomicBoolean();
+    MavenBuildRunner runner = new MavenBuildRunner(properties);
+
+    assertThrows(
+        MethodologistSetupException.class,
+        () -> runner.build(directory, directory, remainingTime -> followedUp.getAndSet(true)));
+
+    assertFalse(followedUp.get());
+  }
+
+  @Test
+  @EnabledOnOs({OS.LINUX, OS.MAC})
+  void buildsAndTheirFollowUpStepsShareOneSlotWithoutDeadlock() throws Exception {
+    // every Maven process takes a lock directory; a second one at the same time records an overlap
+    Path lock = directory.resolve("lock");
+    Path overlaps = directory.resolve("overlaps");
+    VsumBuildProperties properties =
+        fakeMaven(
+            "if ! mkdir "
+                + lock
+                + " 2>/dev/null; then echo overlap >> "
+                + overlaps
+                + "; fi\nsleep 0.3\nrmdir "
+                + lock
+                + " 2>/dev/null\nexit 0");
+    properties.setMaxConcurrentBuilds(1);
+    MavenBuildRunner runner = new MavenBuildRunner(properties);
+    Function<Duration, Integer> secondMavenCall =
+        remainingTime -> runFakeMaven(runner, directory.resolve("follow-up.log"));
+    ExecutorService builds = Executors.newFixedThreadPool(2);
+
+    try {
+      List<Future<Integer>> results =
+          List.of(
+              builds.submit(() -> runner.build(directory, directory, secondMavenCall)),
+              builds.submit(() -> runner.build(directory, directory, secondMavenCall)));
+      for (Future<Integer> result : results) {
+        assertEquals(0, result.get(30, TimeUnit.SECONDS));
+      }
+    } finally {
+      builds.shutdownNow();
+    }
+
+    assertEquals(4, calls().size());
+    assertFalse(Files.exists(overlaps), "more Maven processes ran than build slots exist");
+  }
+
+  /** Runs the fake Maven like a second call on the project would, and returns its exit code. */
+  private Integer runFakeMaven(MavenBuildRunner runner, Path logFile) {
+    try {
+      return runner
+          .processBuilder(runner.command(false, List.of("verify")), directory, logFile)
+          .start()
+          .waitFor();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(e);
+    }
   }
 
   /**

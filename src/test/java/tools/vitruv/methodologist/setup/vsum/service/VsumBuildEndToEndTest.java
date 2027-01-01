@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
+import tools.vitruv.methodologist.setup.vsum.service.build.ImpactAnalysisRunner;
 import tools.vitruv.methodologist.setup.vsum.service.build.MavenBuildRunner;
 import tools.vitruv.methodologist.setup.vsum.service.constraints.ConstraintsProcessor;
 import tools.vitruv.methodologist.setup.vsum.service.metamodel.MetamodelProcessor;
@@ -45,6 +46,7 @@ class VsumBuildEndToEndTest {
           new NeoJoinViewDefinitionProcessor(),
           new ProjectGenerator(properties),
           new MavenBuildRunner(properties),
+          new ImpactAnalysisRunner(properties, new MavenBuildRunner(properties)),
           properties);
 
   @TempDir Path runDirectory;

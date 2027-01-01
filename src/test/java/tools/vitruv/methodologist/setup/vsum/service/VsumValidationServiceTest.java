@@ -30,6 +30,7 @@ import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.util.unit.DataSize;
+import tools.vitruv.methodologist.setup.vsum.service.build.ImpactAnalysisRunner;
 import tools.vitruv.methodologist.setup.vsum.service.build.MavenBuildRunner;
 import tools.vitruv.methodologist.setup.vsum.service.constraints.ConstraintsProcessor;
 import tools.vitruv.methodologist.setup.vsum.service.metamodel.MetamodelProcessor;
@@ -188,6 +189,7 @@ class VsumValidationServiceTest {
             new NeoJoinViewDefinitionProcessor(),
             new ProjectGenerator(buildProperties),
             new MavenBuildRunner(buildProperties),
+            new ImpactAnalysisRunner(buildProperties, new MavenBuildRunner(buildProperties)),
             buildProperties);
 
     ExecutorService builds = Executors.newSingleThreadExecutor();
@@ -226,6 +228,7 @@ class VsumValidationServiceTest {
             new NeoJoinViewDefinitionProcessor(),
             new ProjectGenerator(properties),
             mavenBuildRunner,
+            new ImpactAnalysisRunner(properties, mavenBuildRunner),
             properties);
 
     VsumBuildException exception =

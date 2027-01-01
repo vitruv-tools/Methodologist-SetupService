@@ -1,11 +1,14 @@
 package tools.vitruv.methodologist.setup.vsum.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -15,6 +18,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.vitruv.methodologist.setup.exception.MethodologistSetupException;
 import tools.vitruv.methodologist.setup.messages.ErrorMessages;
+import tools.vitruv.methodologist.setup.vsum.service.build.ImpactAnalysisResult;
+import tools.vitruv.methodologist.setup.vsum.service.build.ImpactAnalysisRunner;
 import tools.vitruv.methodologist.setup.vsum.service.build.MavenBuildFailedException;
 import tools.vitruv.methodologist.setup.vsum.service.build.MavenBuildRunner;
 import tools.vitruv.methodologist.setup.vsum.service.constraints.ConstraintsProcessor;
@@ -47,6 +52,14 @@ public class VsumProjectBuildService {
   /** Prefix of the temporary build workspaces. */
   static final String WORKSPACE_PREFIX = "vsum-build-";
 
+  /** Name of the executable VSUM jar in the archive of {@link #buildArtifactsArchive}. */
+  public static final String ARTIFACTS_JAR_ENTRY = "vsum.jar";
+
+  /** Name of the warnings in the archive of {@link #buildArtifactsArchive}, if there are any. */
+  public static final String ARTIFACTS_WARNINGS_ENTRY = "warnings.json";
+
+  private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
   private final MetamodelProcessor metamodelProcessor;
   private final ReactionsProcessor reactionsProcessor;
   private final ConstraintsProcessor constraintsProcessor;
@@ -54,6 +67,7 @@ public class VsumProjectBuildService {
   private final ViewDefinitionProcessor viewDefinitionProcessor;
   private final ProjectGenerator projectGenerator;
   private final MavenBuildRunner mavenBuildRunner;
+  private final ImpactAnalysisRunner impactAnalysisRunner;
   private final VsumBuildProperties properties;
 
   /**
@@ -63,7 +77,7 @@ public class VsumProjectBuildService {
    * @return the zip archive bytes
    */
   public byte[] buildProjectArchive(VsumBuildRequest request) {
-    return build(request, VsumProjectBuildService::zipProject);
+    return build(request, false, (projectRoot, analysis) -> zipProject(projectRoot));
   }
 
   /**
@@ -73,23 +87,44 @@ public class VsumProjectBuildService {
    * @return the jar bytes
    */
   public byte[] buildProjectJar(VsumBuildRequest request) {
-    return build(request, VsumProjectBuildService::readVsumJar);
+    return build(request, false, (projectRoot, analysis) -> readVsumJar(projectRoot));
   }
 
-  private byte[] build(VsumBuildRequest request, ArtifactExtractor extractor) {
+  /**
+   * Builds the VSUM, runs the impact analysis of its reactions if {@code
+   * setup.vsum.impact-analysis.enabled} is set, and returns a zip archive with the executable jar
+   * ({@value #ARTIFACTS_JAR_ENTRY}), the analysis report ({@value
+   * ProjectLayout#IMPACT_ANALYSIS_REPORT_FILENAME}) if there is one, and {@value
+   * #ARTIFACTS_WARNINGS_ENTRY} with the reasons if there is none. The analysis never fails the
+   * build. Without Reactions files there is nothing to analyse, so it is skipped.
+   *
+   * @param request the build inputs
+   * @return the zip archive bytes
+   */
+  public byte[] buildArtifactsArchive(VsumBuildRequest request) {
+    return build(
+        request,
+        properties.getImpactAnalysis().isEnabled() && !request.reactions().isEmpty(),
+        VsumProjectBuildService::artifactsArchive);
+  }
+
+  private byte[] build(
+      VsumBuildRequest request, boolean impactAnalysis, ArtifactExtractor extractor) {
     Path workspace = null;
     boolean keepWorkspace = false;
     try {
       workspace = Files.createTempDirectory(WORKSPACE_PREFIX);
       Path projectRoot = workspace.resolve("project");
-      ProjectSources sources = generateProject(request, projectRoot);
+      Path logDirectory = workspace;
+      ProjectSources sources = generateProject(request, projectRoot, impactAnalysis);
+      ImpactAnalysisResult analysis;
       try {
-        mavenBuildRunner.build(projectRoot, workspace);
+        analysis = runBuild(projectRoot, logDirectory, impactAnalysis);
       } catch (MavenBuildFailedException e) {
         throw new VsumBuildException(
             e.getErrorCode(), e.getHeader(), BuildOutputParser.parse(e, sources), e.getStatus());
       }
-      return extractor.extract(projectRoot);
+      return extractor.extract(projectRoot, analysis);
     } catch (MethodologistSetupException e) {
       keepWorkspace = properties.isKeepFailedWorkspaces() || isNotCausedByTheUploads(e);
       throw e;
@@ -106,6 +141,33 @@ public class VsumProjectBuildService {
       } else {
         deleteRecursively(workspace);
       }
+    }
+  }
+
+  /**
+   * Runs the Maven build and, with {@code impactAnalysis}, the analysis in the same build slot.
+   * Builds without the analysis run exactly as before.
+   */
+  private ImpactAnalysisResult runBuild(
+      Path projectRoot, Path logDirectory, boolean impactAnalysis) {
+    if (!impactAnalysis) {
+      mavenBuildRunner.build(projectRoot, logDirectory);
+      return ImpactAnalysisResult.notRun();
+    }
+    return mavenBuildRunner.build(
+        projectRoot,
+        logDirectory,
+        remainingTime -> analyze(projectRoot, logDirectory, remainingTime));
+  }
+
+  /** Runs the analysis; an unexpected error becomes a warning, so the built jar is not lost. */
+  private ImpactAnalysisResult analyze(
+      Path projectRoot, Path logDirectory, Duration remainingTime) {
+    try {
+      return impactAnalysisRunner.analyze(projectRoot, logDirectory, remainingTime);
+    } catch (RuntimeException e) {
+      log.error("The impact analysis failed unexpectedly", e);
+      return ImpactAnalysisResult.warning("The impact analysis could not be run.");
     }
   }
 
@@ -127,6 +189,20 @@ public class VsumProjectBuildService {
    * @throws IOException when writing the project fails
    */
   ProjectSources generateProject(VsumBuildRequest request, Path projectRoot) throws IOException {
+    return generateProject(request, projectRoot, false);
+  }
+
+  /**
+   * Validates the inputs and writes the complete project, without building it.
+   *
+   * @param request the build inputs
+   * @param projectRoot directory to generate the project into
+   * @param impactAnalysis whether to add the analysis module and its profile
+   * @return where the uploads were placed, to attribute build errors to them
+   * @throws IOException when writing the project fails
+   */
+  ProjectSources generateProject(VsumBuildRequest request, Path projectRoot, boolean impactAnalysis)
+      throws IOException {
     // VsumValidationService runs the checks of these steps without writing; keep both in sync
     List<GeneratedMetamodel> metamodels =
         metamodelProcessor.process(request.metamodels(), projectRoot);
@@ -140,7 +216,7 @@ public class VsumProjectBuildService {
     List<GeneratedViewType> viewTypes =
         viewDefinitionProcessor.process(request.viewDefinitions(), metamodels, projectRoot);
     projectGenerator.generate(
-        projectRoot, metamodels, specifications, constraintResources, viewTypes);
+        projectRoot, metamodels, specifications, constraintResources, viewTypes, impactAnalysis);
     return sources(request, metamodels, constraintResources, viewTypes, projectRoot);
   }
 
@@ -232,6 +308,32 @@ public class VsumProjectBuildService {
     return Files.readAllBytes(jar);
   }
 
+  /** The jar, the analysis report if there is one, and the warnings if there are any. */
+  private static byte[] artifactsArchive(Path projectRoot, ImpactAnalysisResult analysis)
+      throws IOException {
+    byte[] jar = readVsumJar(projectRoot);
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+      addEntry(zip, ARTIFACTS_JAR_ENTRY, jar);
+      Optional<byte[]> report = analysis.report();
+      if (report.isPresent()) {
+        addEntry(zip, ProjectLayout.IMPACT_ANALYSIS_REPORT_FILENAME, report.get());
+      }
+      if (!analysis.warnings().isEmpty()) {
+        addEntry(
+            zip, ARTIFACTS_WARNINGS_ENTRY, OBJECT_MAPPER.writeValueAsBytes(analysis.warnings()));
+      }
+    }
+    return bytes.toByteArray();
+  }
+
+  private static void addEntry(ZipOutputStream zip, String name, byte[] content)
+      throws IOException {
+    zip.putNextEntry(new ZipEntry(name));
+    zip.write(content);
+    zip.closeEntry();
+  }
+
   /** Zips the project sources, leaving out the {@code target} build output directories. */
   private static byte[] zipProject(Path projectRoot) throws IOException {
     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -287,6 +389,6 @@ public class VsumProjectBuildService {
   /** Extracts the response bytes from a successfully built project. */
   @FunctionalInterface
   private interface ArtifactExtractor {
-    byte[] extract(Path projectRoot) throws IOException;
+    byte[] extract(Path projectRoot, ImpactAnalysisResult analysis) throws IOException;
   }
 }

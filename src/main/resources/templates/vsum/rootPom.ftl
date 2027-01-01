@@ -131,4 +131,16 @@
       </dependency>
     </dependencies>
   </dependencyManagement>
+<#if impactAnalysis>
+
+  <profiles>
+    <!-- runs the impact analysis of the reactions; without it, the project builds as before -->
+    <profile>
+      <id>[=impactAnalysisProfile]</id>
+      <modules>
+        <module>[=analysisModule]</module>
+      </modules>
+    </profile>
+  </profiles>
+</#if>
 </project>

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
@@ -68,6 +70,24 @@ public class MavenBuildRunner {
    *     VsumErrorCodes#INTERNAL_ERROR}) is responsible
    */
   public void build(Path projectRoot, Path logDirectory) {
+    build(projectRoot, logDirectory, remainingTime -> null);
+  }
+
+  /**
+   * Builds the project like {@link #build(Path, Path)} and then runs {@code afterBuild} in the same
+   * build slot, e.g. a second Maven call on the built project. Holding the one slot for both keeps
+   * the number of Maven processes within {@code setup.vsum.max-concurrent-builds} without acquiring
+   * a second slot, which could deadlock, and the follow-up step does not wait for other builds.
+   *
+   * @param projectRoot root of the generated project
+   * @param logDirectory directory receiving the build logs; must be outside the project
+   * @param afterBuild runs after a successful build; gets what is left of {@code
+   *     setup.vsum.build-timeout}, which can be zero or negative
+   * @param <T> the result of the follow-up step
+   * @return the result of {@code afterBuild}
+   * @throws MethodologistSetupException when the build fails, see {@link #build(Path, Path)}
+   */
+  public <T> T build(Path projectRoot, Path logDirectory, Function<Duration, T> afterBuild) {
     try {
       buildSlots.acquire();
     } catch (InterruptedException e) {
@@ -75,7 +95,10 @@ public class MavenBuildRunner {
       throw interrupted(e);
     }
     try {
+      long start = System.nanoTime();
       buildWithRetries(projectRoot, logDirectory);
+      Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
+      return afterBuild.apply(properties.getBuildTimeout().minus(elapsed));
     } finally {
       buildSlots.release();
     }
@@ -112,17 +135,7 @@ public class MavenBuildRunner {
   private boolean run(Path projectRoot, Path logFile, boolean offline) {
     List<String> command = command(offline);
     log.info("Building generated VSUM project in {}: {}", projectRoot, String.join(" ", command));
-    ProcessBuilder processBuilder =
-        new ProcessBuilder(command)
-            .directory(projectRoot.toFile())
-            .redirectErrorStream(true)
-            .redirectOutput(logFile.toFile());
-    // the service's own JVM options (e.g. MaxRAMPercentage in docker-compose.yaml) would apply to
-    // every Maven and test JVM of every build; builds are configured by MAVEN_OPTS instead
-    processBuilder.environment().remove("JAVA_TOOL_OPTIONS");
-    if (!properties.getMavenOpts().isBlank()) {
-      processBuilder.environment().put("MAVEN_OPTS", properties.getMavenOpts());
-    }
+    ProcessBuilder processBuilder = processBuilder(command, projectRoot, logFile);
 
     Process process;
     try {
@@ -168,6 +181,17 @@ public class MavenBuildRunner {
    * @return the command and its arguments
    */
   List<String> command(boolean offline) {
+    return command(offline, List.of("clean", "verify"));
+  }
+
+  /**
+   * A Maven command line with the configured repository, locking, and arguments.
+   *
+   * @param offline whether to build without network access
+   * @param goals the phases, goals, and options of this call
+   * @return the command and its arguments
+   */
+  List<String> command(boolean offline, List<String> goals) {
     List<String> command = new ArrayList<>();
     command.add(properties.getMavenCommand());
     command.addAll(List.of("--batch-mode", "--no-transfer-progress"));
@@ -180,9 +204,32 @@ public class MavenBuildRunner {
     // concurrent builds share the local repository; lock it across processes (Maven 3.9+)
     command.add("-Daether.syncContext.named.factory=file-lock");
     command.add("-Daether.syncContext.named.nameMapper=file-gav");
-    command.addAll(List.of("clean", "verify"));
+    command.addAll(goals);
     command.addAll(properties.getMavenArguments());
     return command;
+  }
+
+  /**
+   * Prepares a Maven process that writes its output to a log file.
+   *
+   * @param command the Maven command line
+   * @param projectRoot root of the generated project, the working directory
+   * @param logFile file receiving stdout and stderr
+   * @return the process builder
+   */
+  ProcessBuilder processBuilder(List<String> command, Path projectRoot, Path logFile) {
+    ProcessBuilder processBuilder =
+        new ProcessBuilder(command)
+            .directory(projectRoot.toFile())
+            .redirectErrorStream(true)
+            .redirectOutput(logFile.toFile());
+    // the service's own JVM options (e.g. MaxRAMPercentage in docker-compose.yaml) would apply to
+    // every Maven and test JVM of every build; builds are configured by MAVEN_OPTS instead
+    processBuilder.environment().remove("JAVA_TOOL_OPTIONS");
+    if (!properties.getMavenOpts().isBlank()) {
+      processBuilder.environment().put("MAVEN_OPTS", properties.getMavenOpts());
+    }
+    return processBuilder;
   }
 
   private void checkFreeDiskSpace(Path projectRoot) {
@@ -295,7 +342,7 @@ public class MavenBuildRunner {
   }
 
   /** Reads the build output, tolerating bytes that are not valid UTF-8. */
-  private static List<String> readLog(Path logFile) {
+  static List<String> readLog(Path logFile) {
     try {
       return new String(Files.readAllBytes(logFile), StandardCharsets.UTF_8).lines().toList();
     } catch (IOException e) {
@@ -317,7 +364,8 @@ public class MavenBuildRunner {
         || message.startsWith("See ");
   }
 
-  private static void destroy(Process process) {
+  /** Kills the process and all its descendants, e.g. the JVMs Maven started. */
+  static void destroy(Process process) {
     process.descendants().forEach(ProcessHandle::destroyForcibly);
     process.destroyForcibly();
   }

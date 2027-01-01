@@ -84,6 +84,22 @@ public final class ProjectLayout {
    */
   public static final String GENERATED_NEOJOIN_SOURCES = "target/generated-sources/neojoin";
 
+  /**
+   * Artifact id of the analysis module, which runs the impact analysis of the reactions. It is only
+   * generated for builds with the analysis and only built with the {@link
+   * #IMPACT_ANALYSIS_PROFILE}.
+   */
+  public static final String ANALYSIS_ARTIFACT_ID = ROOT_ARTIFACT_ID + ".analysis";
+
+  /** Directory of the analysis module. */
+  public static final String ANALYSIS_MODULE = "analysis";
+
+  /** Maven profile that adds the analysis module to the build. */
+  public static final String IMPACT_ANALYSIS_PROFILE = "impact-analysis";
+
+  /** File name of the report the impact analysis writes, also its name in the artifacts archive. */
+  public static final String IMPACT_ANALYSIS_REPORT_FILENAME = "impact-analysis.json";
+
   private ProjectLayout() {
     throw new UnsupportedOperationException("This is a utility class and cannot be instantiated");
   }
@@ -196,5 +212,25 @@ public final class ProjectLayout {
    */
   public static Path vsumJar(Path root) {
     return vsumModule(root).resolve("target").resolve(VSUM_JAR_FILENAME);
+  }
+
+  /**
+   * Returns the analysis module directory.
+   *
+   * @param root project root
+   * @return the analysis module directory
+   */
+  public static Path analysisModule(Path root) {
+    return root.resolve(ANALYSIS_MODULE);
+  }
+
+  /**
+   * Returns the location of the impact analysis report after the analysis ran.
+   *
+   * @param root project root
+   * @return the report path
+   */
+  public static Path impactAnalysisReport(Path root) {
+    return analysisModule(root).resolve("target").resolve(IMPACT_ANALYSIS_REPORT_FILENAME);
   }
 }

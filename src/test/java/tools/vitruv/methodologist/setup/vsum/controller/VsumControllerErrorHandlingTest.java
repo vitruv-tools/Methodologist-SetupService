@@ -87,9 +87,53 @@ class VsumControllerErrorHandlingTest {
   }
 
   @Test
+  void artifactsPassAllUploadsToTheBuildServiceAndReturnAZip() throws Exception {
+    when(buildService.buildArtifactsArchive(any())).thenReturn("zip".getBytes());
+    MockMultipartFile constraints =
+        new MockMultipartFile("constraintFiles", "c.ocl", "text/plain", "context".getBytes());
+    MockMultipartFile view =
+        new MockMultipartFile("viewFiles", "v.nj", "text/plain", "view".getBytes());
+
+    mockMvc
+        .perform(
+            multipart("/api/vsum/artifacts")
+                .file(METAMODEL)
+                .file(REACTIONS)
+                .file(constraints)
+                .file(view))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Content-Type", "application/zip"))
+        .andExpect(
+            header()
+                .string(
+                    "Content-Disposition",
+                    org.hamcrest.Matchers.containsString("vsum-artifacts.zip")))
+        .andExpect(content().bytes("zip".getBytes()));
+
+    verify(buildService)
+        .buildArtifactsArchive(
+            argThat(
+                request ->
+                    request.metamodels().get(0).fileName().equals("a.ecore")
+                        && request.reactions().get(0).fileName().equals("a.reactions")
+                        && request.constraints().get(0).fileName().equals("c.ocl")
+                        && request.viewDefinitions().get(0).fileName().equals("v.nj")));
+  }
+
+  @Test
+  void artifactsWithoutMetamodelsAreABadRequest() throws Exception {
+    mockMvc
+        .perform(multipart("/api/vsum/artifacts").file(REACTIONS))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errorCode").value("VSUM_INPUT_ERROR"));
+    verifyNoInteractions(buildService);
+  }
+
+  @Test
   void passesTheUtilityClassOfTheReactionsPartToTheBuildService() throws Exception {
     when(buildService.buildProjectJar(any())).thenReturn("jar".getBytes());
     when(buildService.buildProjectArchive(any())).thenReturn("zip".getBytes());
+    when(buildService.buildArtifactsArchive(any())).thenReturn("zip".getBytes());
     when(validationService.validate(any())).thenReturn(new VsumValidationResult(true, List.of()));
     MockMultipartFile utility =
         new MockMultipartFile(
@@ -98,7 +142,8 @@ class VsumControllerErrorHandlingTest {
             "text/x-java-source",
             "package tools.vitruv.methodologisttemplate.consistency.utils;".getBytes());
 
-    for (String endpoint : List.of("/api/vsum/jar", "/api/vsum/build", "/api/vsum/validate")) {
+    for (String endpoint :
+        List.of("/api/vsum/jar", "/api/vsum/build", "/api/vsum/artifacts", "/api/vsum/validate")) {
       mockMvc
           .perform(multipart(endpoint).file(METAMODEL).file(REACTIONS).file(utility))
           .andExpect(status().isOk());
@@ -111,6 +156,12 @@ class VsumControllerErrorHandlingTest {
                     request.reactions().size() == 1
                         && request.utilityClass().fileName().equals("Utility.java.reactions")));
     verify(buildService).buildProjectArchive(argThat(request -> request.utilityClass() != null));
+    verify(buildService)
+        .buildArtifactsArchive(
+            argThat(
+                request ->
+                    request.reactions().size() == 1
+                        && request.utilityClass().fileName().equals("Utility.java.reactions")));
     verify(validationService).validate(argThat(request -> request.utilityClass() != null));
   }
 
